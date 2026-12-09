@@ -1,18 +1,38 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
-  Banknote, CheckCircle2, CreditCard, LayoutGrid, LockKeyhole, Minus, MoreHorizontal, Percent, Plus, Printer,
-  QrCode, ReceiptText, ScanBarcode, Search, ShoppingBag, Trash2, UserRound, Utensils, X,
+  Banknote, CheckCircle2, ClipboardList, CreditCard, LayoutGrid, LockKeyhole, Minus, MoreHorizontal, PauseCircle, Percent,
+  Plus, Printer, QrCode, ReceiptText, ScanBarcode, Search, ShoppingBag, StickyNote, Trash2, UserRound, Utensils, X,
 } from 'lucide-react'
 import { ModalTutupKas, PanelBukaKas } from '../components/KasLaci'
 import KategoriIcon from '../components/KategoriIcon'
+import Modal from '../components/Modal'
 import Struk from '../components/Struk'
 import { useKaryawan } from '../context/KaryawanContext'
 import { supabase } from '../lib/supabase'
 import { jam, kunciBaru, pesanError, rupiah } from '../lib/format'
 import { toast } from '../lib/toast'
 import type {
-  ItemKeranjang, Kategori, MetodeBayar, Pelanggan, Pengaturan, Produk, SesiKas, TipePesanan, Transaksi, TransaksiDetail,
+  ItemKeranjang, Kategori, MetodeBayar, Pelanggan, Pengaturan, PesananTertahan, Produk, SesiKas, TipePesanan, Transaksi,
+  TransaksiDetail,
 } from '../types'
+
+/** Open bill disimpan di perangkat kasir ini (localStorage) */
+const KUNCI_TERTAHAN = 'qasa_pesanan_tertahan'
+function bacaTertahan(): PesananTertahan[] {
+  try { return JSON.parse(localStorage.getItem(KUNCI_TERTAHAN) ?? '[]') as PesananTertahan[] } catch { return [] }
+}
+function tulisTertahan(list: PesananTertahan[]) {
+  try { localStorage.setItem(KUNCI_TERTAHAN, JSON.stringify(list)) } catch { /* penyimpanan penuh/diblokir */ }
+}
+
+/** true bila fokus sedang di kolom ketik — pintasan huruf/angka tidak boleh mengganggu */
+const sedangMengetik = (t: EventTarget | null) =>
+  t instanceof HTMLElement && (t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName))
+
+const PINTASAN: [string, string][] = [
+  ['F2', 'Cari'], ['+ / −', 'Jumlah'], ['Del', 'Hapus'], ['F4', 'Tahan'], ['F6', 'Tertahan'],
+  ['F8', 'Diskon'], ['F9', 'Pelanggan'], ['F12', 'Bayar'],
+]
 
 const metodeList: { id: MetodeBayar; label: string; icon: typeof Banknote }[] = [
   { id: 'tunai', label: 'Tunai', icon: Banknote },
@@ -50,7 +70,19 @@ export default function Kasir() {
   const [struk, setStruk] = useState<{ trx: Transaksi; items: TransaksiDetail[]; pelanggan: string | null } | null>(null)
   const [kas, setKas] = useState<SesiKas | null | undefined>(undefined) // undefined = sedang dimuat
   const [tutupKas, setTutupKas] = useState(false)
+  const [tertahan, setTertahan] = useState<PesananTertahan[]>(bacaTertahan)
+  const [modalTertahan, setModalTertahan] = useState(false)
+  const [terakhirId, setTerakhirId] = useState<number | null>(null) // item yang terakhir disentuh (target +/−/Del)
+  const [sentuh, setSentuh] = useState(0) // naik tiap item disentuh → memicu scroll + kilat
+  const [editCatatan, setEditCatatan] = useState<number | null>(null)
   const cariRef = useRef<HTMLInputElement>(null)
+  const pelangganRef = useRef<HTMLSelectElement>(null)
+  const itemRefs = useRef(new Map<number, HTMLDivElement>())
+
+  function simpanTertahan(list: PesananTertahan[]) {
+    setTertahan(list)
+    tulisTertahan(list)
+  }
 
   async function muatKas() {
     const { data, error } = await supabase.rpc('kas_aktif', { p_token: token })
@@ -82,18 +114,6 @@ export default function Kasir() {
     muatKas()
   }, [])
 
-  // F12 = bayar
-  useEffect(() => {
-    const handler = (e: KeyboardEvent) => {
-      if (e.key === 'F12') {
-        e.preventDefault()
-        if (keranjang.length && !struk && kas) setModalBayar(true)
-      }
-    }
-    window.addEventListener('keydown', handler)
-    return () => window.removeEventListener('keydown', handler)
-  }, [keranjang.length, struk, kas])
-
   const katIds = useMemo(() => kategori.slice(0, 3).map((k) => k.id), [kategori])
 
   const produkTampil = useMemo(() => {
@@ -124,15 +144,41 @@ export default function Kasir() {
       }
       return [...prev, { produk: p, qty: 1 }]
     })
+    tandai(p.id)
+  }
+
+  function tandai(id: number | null) {
+    setTerakhirId(id)
+    setSentuh((n) => n + 1)
   }
 
   function ubahQty(id: number, delta: number) {
+    const item = keranjang.find((i) => i.produk.id === id)
+    if (item && delta > 0 && item.qty >= batas(item.produk)) {
+      toast(`Bahan ${item.produk.nama} hanya cukup untuk ${batas(item.produk)} porsi`, 'info')
+    }
+    const sisa = keranjang.filter((i) => i.produk.id !== id || i.qty + delta > 0)
     setKeranjang((prev) =>
       prev
         .map((i) => (i.produk.id === id ? { ...i, qty: Math.min(i.qty + delta, batas(i.produk)) } : i))
         .filter((i) => i.qty > 0),
     )
+    // item terhapus → target pindah ke item paling bawah
+    tandai(sisa.some((i) => i.produk.id === id) ? id : (sisa[sisa.length - 1]?.produk.id ?? null))
   }
+
+  function ubahCatatan(id: number, catatan: string) {
+    setKeranjang((prev) => prev.map((i) => (i.produk.id === id ? { ...i, catatan } : i)))
+  }
+
+  // item yang baru disentuh: gulir ke tampilan + kilat biru sebentar
+  useEffect(() => {
+    if (terakhirId === null) return
+    const el = itemRefs.current.get(terakhirId)
+    if (!el) return
+    el.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+    el.animate?.([{ backgroundColor: '#dbeafe' }, { backgroundColor: 'rgba(219, 234, 254, 0)' }], { duration: 700, easing: 'ease-out' })
+  }, [sentuh])
 
   // Enter di kolom cari: kalau SKU/barcode cocok persis, langsung masuk keranjang (untuk scanner)
   function enterCari() {
@@ -157,11 +203,99 @@ export default function Kasir() {
     setKeranjang([])
     setDiskon(0)
     setEditDiskon(false)
+    setEditCatatan(null)
     setMeja('')
     setPelangganId(null)
+    setTipe('dine_in')
+    setTerakhirId(null)
   }
 
   const namaPelanggan = pelangganList.find((x) => x.id === pelangganId)?.nama ?? null
+
+  // ---------- Open bill: tahan pesanan & lanjutkan nanti ----------
+  function tahanPesanan() {
+    if (!keranjang.length) return toast('Keranjang masih kosong', 'info')
+    const label =
+      (tipe === 'dine_in' && meja.trim() ? `Meja ${meja.trim()}` : null) ??
+      namaPelanggan ??
+      (tipe === 'take_away' ? `Take away ${jam(new Date().toISOString())}` : `Pesanan ${jam(new Date().toISOString())}`)
+    const baru: PesananTertahan = {
+      id: kunciBaru(),
+      label,
+      waktu: new Date().toISOString(),
+      items: keranjang.map((i) => ({ produk_id: i.produk.id, qty: i.qty, catatan: i.catatan })),
+      diskon,
+      tipe,
+      meja,
+      pelangganId,
+    }
+    simpanTertahan([...tertahan, baru])
+    kosongkan()
+    toast(`${label} ditahan — buka lagi lewat "Tertahan" (F6)`)
+    cariRef.current?.focus()
+  }
+
+  function lanjutkanPesanan(p: PesananTertahan) {
+    if (keranjang.length) return toast('Tahan atau kosongkan keranjang yang sekarang dulu', 'info')
+    const items: ItemKeranjang[] = []
+    let hilang = 0
+    for (const it of p.items) {
+      const pr = produk.find((x) => x.id === it.produk_id)
+      if (!pr) { hilang++; continue }
+      const qty = Math.min(it.qty, batas(pr))
+      if (qty < it.qty) hilang++
+      if (qty > 0) items.push({ produk: pr, qty, catatan: it.catatan })
+    }
+    setKeranjang(items)
+    setDiskon(p.diskon)
+    setTipe(p.tipe)
+    setMeja(p.meja)
+    setPelangganId(p.pelangganId)
+    simpanTertahan(tertahan.filter((x) => x.id !== p.id))
+    setModalTertahan(false)
+    tandai(items[items.length - 1]?.produk.id ?? null)
+    if (hilang) toast('Sebagian menu sudah tidak dijual / bahannya kurang — cek lagi pesanannya', 'info')
+  }
+
+  // ---------- Pintasan keyboard ala kasir ----------
+  useEffect(() => {
+    const handler = (e: KeyboardEvent) => {
+      if (modalBayar || struk || tutupKas || !kas) return
+      if (modalTertahan) {
+        if (e.key === 'F6') { e.preventDefault(); setModalTertahan(false) }
+        return
+      }
+      const ketik = sedangMengetik(e.target)
+      switch (e.key) {
+        case 'F2':
+          e.preventDefault(); cariRef.current?.focus(); cariRef.current?.select(); return
+        case 'F4':
+          e.preventDefault(); tahanPesanan(); return
+        case 'F6':
+          e.preventDefault(); setModalTertahan(true); return
+        case 'F8':
+          e.preventDefault()
+          if (boleh('diskon') && keranjang.length) setEditDiskon(true)
+          return
+        case 'F9':
+          e.preventDefault(); pelangganRef.current?.focus(); return
+        case 'F12':
+          e.preventDefault()
+          if (keranjang.length) setModalBayar(true)
+          return
+      }
+      if (ketik || terakhirId === null) return
+      if (e.key === '+' || e.key === '=') { e.preventDefault(); ubahQty(terakhirId, 1) }
+      else if (e.key === '-') { e.preventDefault(); ubahQty(terakhirId, -1) }
+      else if (e.key === 'Delete' || e.key === 'Backspace') {
+        e.preventDefault()
+        const it = keranjang.find((i) => i.produk.id === terakhirId)
+        if (it) ubahQty(terakhirId, -it.qty)
+      }
+    }
+    window.addEventListener('keydown', handler)
+    return () => window.removeEventListener('keydown', handler)
+  })
 
   async function selesaiBayar(trx: Transaksi) {
     setStruk({
@@ -169,6 +303,7 @@ export default function Kasir() {
       pelanggan: namaPelanggan,
       items: keranjang.map((i) => ({
         nama_produk: i.produk.nama, harga: i.produk.harga, qty: i.qty, subtotal: i.produk.harga * i.qty,
+        catatan: i.catatan?.trim() || null,
       })),
     })
     setModalBayar(false)
@@ -257,9 +392,21 @@ export default function Kasir() {
             <h2><ReceiptText size={20} /> Transaksi</h2>
             <small className="muted">No. Transaksi: {noTrx}</small>
           </div>
-          <button className="btn btn-outline btn-sm" onClick={kosongkan} disabled={!keranjang.length}>
-            <Trash2 size={15} /> Kosongkan
-          </button>
+          <div className="kepala-aksi">
+            <button
+              className={`btn btn-outline btn-sm ${tertahan.length ? 'ada-tertahan' : ''}`}
+              onClick={() => setModalTertahan(true)}
+              title="Pesanan yang ditahan (F6)"
+            >
+              <ClipboardList size={15} /> Tertahan{tertahan.length ? <span className="lencana">{tertahan.length}</span> : null}
+            </button>
+            <button className="btn btn-outline btn-sm" onClick={tahanPesanan} disabled={!keranjang.length} title="Tahan pesanan, lanjutkan nanti (F4)">
+              <PauseCircle size={15} /> Tahan
+            </button>
+            <button className="icon-btn kecil" onClick={kosongkan} disabled={!keranjang.length} title="Kosongkan keranjang">
+              <Trash2 size={16} />
+            </button>
+          </div>
         </div>
         <div className="kas-bar">
           <span><i /> Kas dibuka {jam(kas.dibuka_at)} · {kas.dibuka_oleh}</span>
@@ -282,7 +429,7 @@ export default function Kasir() {
           )}
           <label className="pilih-pelanggan">
             <UserRound size={15} />
-            <select value={pelangganId ?? ''} onChange={(e) => setPelangganId(e.target.value ? Number(e.target.value) : null)}>
+            <select ref={pelangganRef} value={pelangganId ?? ''} onChange={(e) => setPelangganId(e.target.value ? Number(e.target.value) : null)}>
               <option value="">Pelanggan umum</option>
               {pelangganList.map((pl) => <option key={pl.id} value={pl.id}>{pl.nama}</option>)}
             </select>
@@ -291,22 +438,43 @@ export default function Kasir() {
 
         <div className="panel-item">
           {keranjang.length === 0 && <div className="kosong kecil">Belum ada item. Klik produk untuk menambahkan.</div>}
-          {keranjang.map(({ produk: p, qty }) => (
-            <div key={p.id} className="item-baris">
+          {keranjang.map(({ produk: p, qty, catatan }) => (
+            <div
+              key={p.id}
+              ref={(el) => { if (el) itemRefs.current.set(p.id, el); else itemRefs.current.delete(p.id) }}
+              className={`item-baris ${terakhirId === p.id ? 'terpilih' : ''}`}
+              onClick={() => setTerakhirId(p.id)}
+            >
               <div className="item-thumb">
                 {p.gambar_url ? <img src={p.gambar_url} alt="" /> : <KategoriIcon nama={ikonKategori(p.kategori_id)} size={20} />}
               </div>
               <div className="item-info">
                 <b>{p.nama}</b>
                 <small>{rupiah(p.harga)}</small>
+                {editCatatan === p.id ? (
+                  <input
+                    className="input-catatan"
+                    autoFocus
+                    maxLength={120}
+                    placeholder="mis. kurang gula, pedas lv 3"
+                    value={catatan ?? ''}
+                    onChange={(e) => ubahCatatan(p.id, e.target.value)}
+                    onBlur={() => setEditCatatan(null)}
+                    onKeyDown={(e) => { if (e.key === 'Enter' || e.key === 'Escape') { e.currentTarget.blur(); cariRef.current?.focus() } }}
+                  />
+                ) : (
+                  <button className={`item-catatan ${catatan?.trim() ? 'isi' : ''}`} onClick={(e) => { e.stopPropagation(); setEditCatatan(p.id) }}>
+                    <StickyNote size={11} /> {catatan?.trim() || 'Catatan'}
+                  </button>
+                )}
               </div>
               <div className="stepper">
-                <button onClick={() => ubahQty(p.id, -1)}><Minus size={14} /></button>
+                <button onClick={(e) => { e.stopPropagation(); ubahQty(p.id, -1) }}><Minus size={14} /></button>
                 <span>{qty}</span>
-                <button onClick={() => ubahQty(p.id, 1)} disabled={qty >= batas(p)}><Plus size={14} /></button>
+                <button onClick={(e) => { e.stopPropagation(); ubahQty(p.id, 1) }} disabled={qty >= batas(p)}><Plus size={14} /></button>
               </div>
               <b className="item-sub">{rupiah(p.harga * qty)}</b>
-              <button className="item-hapus" onClick={() => ubahQty(p.id, -qty)}><X size={15} /></button>
+              <button className="item-hapus" onClick={(e) => { e.stopPropagation(); ubahQty(p.id, -qty) }}><X size={15} /></button>
             </div>
           ))}
         </div>
@@ -326,6 +494,7 @@ export default function Kasir() {
                   placeholder="0"
                   onChange={(e) => setDiskon(Math.max(0, Number(e.target.value)))}
                   onBlur={() => setEditDiskon(false)}
+                  onKeyDown={(e) => { if (e.key === 'Enter' || e.key === 'Escape') { e.currentTarget.blur(); cariRef.current?.focus() } }}
                 />
               ) : (
                 <button className="tag-diskon" onClick={() => setEditDiskon(true)}>
@@ -358,9 +527,42 @@ export default function Kasir() {
               </button>
             ))}
           </div>
+          <div className="pintasan" aria-label="Pintasan keyboard">
+            {PINTASAN.map(([k, l]) => <span key={k}><kbd>{k}</kbd>{l}</span>)}
+          </div>
         </div>
         </>)}
       </aside>
+
+      {modalTertahan && (
+        <Modal judul={<><ClipboardList size={19} /> Pesanan tertahan</>} onTutup={() => setModalTertahan(false)} lebar={480}>
+          {tertahan.length === 0 ? (
+            <div className="kosong kecil">Belum ada pesanan yang ditahan. Tekan <kbd>F4</kbd> untuk menahan pesanan.</div>
+          ) : (
+            <div className="daftar-tertahan">
+              {tertahan.map((t) => {
+                const totalT = t.items.reduce((a, it) => a + (produk.find((x) => x.id === it.produk_id)?.harga ?? 0) * it.qty, 0)
+                const jml = t.items.reduce((a, it) => a + it.qty, 0)
+                return (
+                  <div key={t.id} className="tertahan-baris">
+                    <div className="tertahan-info">
+                      <b>{t.label}</b>
+                      <small>{jml} item · {rupiah(Math.max(0, totalT - t.diskon))} · ditahan {jam(t.waktu)}</small>
+                    </div>
+                    <TombolHapus onHapus={() => simpanTertahan(tertahan.filter((x) => x.id !== t.id))} />
+                    <button className="btn btn-primary btn-sm" onClick={() => lanjutkanPesanan(t)} disabled={keranjang.length > 0}>
+                      Lanjutkan
+                    </button>
+                  </div>
+                )
+              })}
+              {keranjang.length > 0 && (
+                <div className="alert info" style={{ margin: 0 }}>Keranjang sekarang masih berisi. Tahan (F4) atau kosongkan dulu sebelum melanjutkan pesanan lain.</div>
+              )}
+            </div>
+          )}
+        </Modal>
+      )}
 
       {tutupKas && kas && (
         <ModalTutupKas
@@ -413,11 +615,31 @@ function ModalBayar({
   const [catatan, setCatatan] = useState('')
   const [proses, setProses] = useState(false)
   const [error, setError] = useState('')
+  const uangRef = useRef<HTMLInputElement>(null)
   // satu kunci per checkout: klik ganda / kirim ulang setelah koneksi putus tidak membuat transaksi kedua
   const kunci = useRef(kunciBaru()).current
   const tunai = metode === 'tunai'
   const kembalian = bayar - total
-  const cepat = Array.from(new Set([total, Math.ceil(total / 10000) * 10000, 50000, 100000])).filter((n) => n >= total).slice(0, 4)
+  // uang pas + pecahan yang masuk akal (dibulatkan ke 5rb/10rb, lalu 20rb/50rb/100rb/...)
+  const cepat = Array.from(new Set([
+    total,
+    Math.ceil(total / 5000) * 5000,
+    Math.ceil(total / 10000) * 10000,
+    ...[20000, 50000, 100000, 150000, 200000, 500000],
+  ])).filter((n) => n >= total).sort((a, b) => a - b).slice(0, 5)
+
+  // Esc = tutup popup bayar
+  useEffect(() => {
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape' && !proses) onBatal() }
+    window.addEventListener('keydown', esc)
+    return () => window.removeEventListener('keydown', esc)
+  }, [proses, onBatal])
+
+  function pilihCepat(n: number) {
+    setBayar(n)
+    setError('')
+    uangRef.current?.focus()
+  }
 
   async function proses_() {
     if (proses) return
@@ -426,7 +648,9 @@ function ModalBayar({
     setError('')
     const { data, error } = await supabase.rpc('buat_transaksi', {
       p_token: payload.token,
-      p_items: payload.keranjang.map((i) => ({ produk_id: i.produk.id, qty: i.qty })),
+      p_items: payload.keranjang.map((i) => ({
+        produk_id: i.produk.id, qty: i.qty, ...(i.catatan?.trim() ? { catatan: i.catatan.trim() } : {}),
+      })),
       p_diskon: payload.diskon,
       p_metode: metode,
       p_bayar: tunai ? bayar : total,
@@ -481,18 +705,22 @@ function ModalBayar({
             {tunai ? (
               <>
                 <label className="field-label">Uang diterima</label>
-                <input
-                  className="input input-besar"
-                  type="number"
-                  autoFocus
-                  value={bayar || ''}
-                  placeholder="0"
-                  onChange={(e) => setBayar(Number(e.target.value))}
-                  onKeyDown={(e) => e.key === 'Enter' && proses_()}
-                />
+                <div className="input-uang">
+                  <span>Rp</span>
+                  <input
+                    ref={uangRef}
+                    className="input input-besar"
+                    inputMode="numeric"
+                    autoFocus
+                    value={bayar ? bayar.toLocaleString('id-ID') : ''}
+                    placeholder="Ketik nominal"
+                    onChange={(e) => { setBayar(Number(e.target.value.replace(/\D/g, '').slice(0, 10)) || 0); setError('') }}
+                    onKeyDown={(e) => e.key === 'Enter' && proses_()}
+                  />
+                </div>
                 <div className="chip-baris">
                   {cepat.map((n) => (
-                    <button key={n} className="chip" onClick={() => setBayar(n)}>
+                    <button key={n} className={`chip ${bayar === n ? 'aktif' : ''}`} onClick={() => pilihCepat(n)}>
                       {n === total ? 'Uang pas' : rupiah(n)}
                     </button>
                   ))}
@@ -538,5 +766,24 @@ function ModalStruk({
         </div>
       </div>
     </div>
+  )
+}
+
+/** Hapus dua langkah: klik pertama minta yakin, klik kedua menghapus */
+function TombolHapus({ onHapus }: { onHapus: () => void }) {
+  const [yakin, setYakin] = useState(false)
+  useEffect(() => {
+    if (!yakin) return
+    const t = setTimeout(() => setYakin(false), 3000)
+    return () => clearTimeout(t)
+  }, [yakin])
+  return (
+    <button
+      className={`btn btn-sm ${yakin ? 'btn-bahaya' : 'btn-outline'}`}
+      onClick={() => (yakin ? onHapus() : setYakin(true))}
+      title="Buang pesanan tertahan ini"
+    >
+      {yakin ? 'Yakin hapus?' : <Trash2 size={14} />}
+    </button>
   )
 }

@@ -148,9 +148,24 @@ export interface TransaksiDetail {
   harga: number
   qty: number
   subtotal: number
+  catatan?: string | null
 }
 
 export interface ItemKeranjang {
   produk: Produk
   qty: number
+  /** catatan khusus item, mis. "kurang gula" */
+  catatan?: string
+}
+
+/** Pesanan yang ditahan (open bill) — disimpan di perangkat ini */
+export interface PesananTertahan {
+  id: string
+  label: string
+  waktu: string
+  items: { produk_id: number; qty: number; catatan?: string }[]
+  diskon: number
+  tipe: TipePesanan
+  meja: string
+  pelangganId: number | null
 }

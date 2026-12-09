@@ -31,6 +31,7 @@ export default function Struk({ trx, items, pengaturan, kasir, pelanggan }: Prop
       {items.map((d, i) => (
         <div key={i}>
           <div>{d.nama_produk}</div>
+          {d.catatan && <div className="struk-catatan">* {d.catatan}</div>}
           <div className="struk-baris"><span>{d.qty} x {rupiah(d.harga)}</span><span>{rupiah(d.subtotal)}</span></div>
         </div>
       ))}
