@@ -177,7 +177,8 @@ export default function Kasir() {
     const el = itemRefs.current.get(terakhirId)
     if (!el) return
     el.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
-    el.animate?.([{ backgroundColor: '#dbeafe' }, { backgroundColor: 'rgba(219, 234, 254, 0)' }], { duration: 700, easing: 'ease-out' })
+    const kilat = getComputedStyle(document.documentElement).getPropertyValue('--kilat').trim() || '#dbeafe'
+    el.animate?.([{ backgroundColor: kilat }, { backgroundColor: 'transparent' }], { duration: 700, easing: 'ease-out' })
   }, [sentuh])
 
   // Enter di kolom cari: kalau SKU/barcode cocok persis, langsung masuk keranjang (untuk scanner)

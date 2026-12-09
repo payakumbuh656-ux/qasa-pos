@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { NavLink, Outlet } from 'react-router-dom'
 import {
-  BarChart3, Bell, Box, ChevronDown, Layers, Lock, LogOut, RefreshCcw, Maximize, Minimize, ReceiptText, Settings,
-  ShoppingCart, Store, User, UserRound,
+  BarChart3, Bell, Box, ChevronDown, Layers, Lock, LogOut, RefreshCcw, Maximize, Minimize, Moon, ReceiptText, Settings,
+  ShoppingCart, Store, Sun, User, UserRound,
 } from 'lucide-react'
 import Logo from './Logo'
 import Toaster from './Toaster'
@@ -10,6 +10,7 @@ import { useAuth } from '../context/AuthContext'
 import { useKaryawan } from '../context/KaryawanContext'
 import type { KunciIzin } from '../types'
 import { supabase } from '../lib/supabase'
+import { temaTersimpan, terapkanTema, type Tema } from '../lib/tema'
 
 export const menu: { to: string; label: string; icon: typeof ShoppingCart; izin: KunciIzin }[] = [
   { to: '/kasir', label: 'Kasir (POS)', icon: ShoppingCart, izin: 'kasir' },
@@ -71,6 +72,7 @@ export default function Layout() {
         </span>
 
         <div className="topbar-kanan">
+          <TombolTema />
           <button className="icon-btn" onClick={toggleLayarPenuh} title="Layar penuh">
             {layarPenuh ? <Minimize size={19} /> : <Maximize size={19} />}
           </button>
@@ -159,5 +161,19 @@ function NotifStok() {
         </div>
       )}
     </div>
+  )
+}
+
+function TombolTema() {
+  const [tema, setTema] = useState<Tema>(temaTersimpan)
+  function ganti() {
+    const t: Tema = tema === 'gelap' ? 'terang' : 'gelap'
+    terapkanTema(t)
+    setTema(t)
+  }
+  return (
+    <button className="icon-btn ganti-tema" onClick={ganti} title={tema === 'gelap' ? 'Mode terang' : 'Mode gelap'} aria-label="Ganti tema">
+      {tema === 'gelap' ? <Sun size={19} /> : <Moon size={19} />}
+    </button>
   )
 }
