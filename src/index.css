@@ -766,3 +766,16 @@ kbd {
 }
 .ganti-tema svg { transition: transform 0.35s ease; }
 .ganti-tema:hover svg { transform: rotate(-18deg); }
+
+.panel-kepala small { white-space: nowrap; }
+.panel-kepala > div:first-child { min-width: 0; }
+/* layar laptop pendek: panel transaksi dirapatkan supaya keranjang tetap lega */
+@media (max-height: 760px) {
+  .panel-kepala { padding: 14px 18px 10px; }
+  .panel-opsi { padding: 9px 18px; }
+  .panel-ringkas { padding: 10px 18px 14px; gap: 7px; }
+  .total-box { padding: 10px 14px; margin: 0; }
+  .total-box b { font-size: 1.3rem; }
+  .item-baris { padding-top: 9px; padding-bottom: 9px; }
+  .pintasan { display: none; }
+}

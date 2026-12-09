@@ -208,6 +208,7 @@ export default function Kasir() {
     setMeja('')
     setPelangganId(null)
     setTipe('dine_in')
+    setMetode('tunai')
     setTerakhirId(null)
   }
 
