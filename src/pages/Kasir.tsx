@@ -7,7 +7,7 @@ import { ModalTutupKas, PanelBukaKas } from '../components/KasLaci'
 import KategoriIcon from '../components/KategoriIcon'
 import Modal from '../components/Modal'
 import Struk from '../components/Struk'
-import { useKaryawan } from '../context/KaryawanContext'
+import { useKaryawan } from '../context/useKaryawan'
 import { supabase } from '../lib/supabase'
 import { jam, kunciBaru, pesanError, rupiah } from '../lib/format'
 import { toast } from '../lib/toast'
@@ -44,6 +44,8 @@ const metodeList: { id: MetodeBayar; label: string; icon: typeof Banknote }[] = 
 function nomorBerikut(jumlahHariIni: number) {
   return `#${String(jumlahHariIni + 1).padStart(4, '0')}`
 }
+
+const ambilKas = (token: string | null) => supabase.rpc('kas_aktif', { p_token: token })
 
 /** Tanggal hari ini menurut WIB (sama dengan cara database menomori transaksi) */
 const hariIniWib = () => new Date(Date.now() + 7 * 3600_000).toISOString().slice(0, 10)
@@ -84,35 +86,52 @@ export default function Kasir() {
     tulisTertahan(list)
   }
 
+  const pajakDiatur = useRef(false) // PPN default dari pengaturan hanya dipasang sekali
+  const [versiData, setVersiData] = useState(0)
+  const muatData = () => setVersiData((v) => v + 1)
+
+  /** Dipanggil dengan await saat butuh ringkasan kas terbaru (mis. sebelum tutup kas) */
   async function muatKas() {
-    const { data, error } = await supabase.rpc('kas_aktif', { p_token: token })
+    const { data, error } = await ambilKas(token)
     if (error) return toast(pesanError(error), 'error')
     setKas((data as SesiKas | null) ?? null)
   }
 
-  async function muatData() {
-    const [p, k, s, t, pl] = await Promise.all([
+  useEffect(() => {
+    let aktif = true
+    ambilKas(token).then(({ data, error }) => {
+      if (!aktif) return
+      if (error) return toast(pesanError(error), 'error')
+      setKas((data as SesiKas | null) ?? null)
+    })
+    return () => { aktif = false }
+  }, [token])
+
+  useEffect(() => {
+    let aktif = true
+    Promise.all([
       supabase.from('produk_stok').select('*').eq('aktif', true).order('nama'),
       supabase.from('kategori').select('*').order('urutan'),
       supabase.from('pengaturan').select('*').eq('id', 1).single(),
       supabase.from('transaksi').select('id', { count: 'exact', head: true }).eq('tanggal', hariIniWib()),
       supabase.from('pelanggan').select('*').order('nama'),
-    ])
-    setPelangganList((pl.data as Pelanggan[]) ?? [])
-    setProduk((p.data as Produk[]) ?? [])
-    setKategori((k.data as Kategori[]) ?? [])
-    if (s.data && !pengaturan) {
-      setPengaturan(s.data as Pengaturan)
-      setPakaiPajak((s.data as Pengaturan).pajak_aktif)
-    }
-    setNoTrx(nomorBerikut(t.count ?? 0))
-    setLoading(false)
-  }
-
-  useEffect(() => {
-    muatData()
-    muatKas()
-  }, [])
+    ]).then(([p, k, s, t, pl]) => {
+      if (!aktif) return
+      setPelangganList((pl.data as Pelanggan[]) ?? [])
+      setProduk((p.data as Produk[]) ?? [])
+      setKategori((k.data as Kategori[]) ?? [])
+      if (s.data) {
+        setPengaturan(s.data as Pengaturan)
+        if (!pajakDiatur.current) {
+          pajakDiatur.current = true
+          setPakaiPajak((s.data as Pengaturan).pajak_aktif)
+        }
+      }
+      setNoTrx(nomorBerikut(t.count ?? 0))
+      setLoading(false)
+    })
+    return () => { aktif = false }
+  }, [versiData])
 
   const katIds = useMemo(() => kategori.slice(0, 3).map((k) => k.id), [kategori])
 
@@ -179,7 +198,7 @@ export default function Kasir() {
     el.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
     const kilat = getComputedStyle(document.documentElement).getPropertyValue('--kilat').trim() || '#dbeafe'
     el.animate?.([{ backgroundColor: kilat }, { backgroundColor: 'transparent' }], { duration: 700, easing: 'ease-out' })
-  }, [sentuh])
+  }, [sentuh, terakhirId])
 
   // Enter di kolom cari: kalau SKU/barcode cocok persis, langsung masuk keranjang (untuk scanner)
   function enterCari() {

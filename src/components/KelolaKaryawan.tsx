@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { KeyRound, Pencil, Plus, Trash2, UserCog } from 'lucide-react'
 import Modal, { Konfirmasi } from './Modal'
-import { useKaryawan } from '../context/KaryawanContext'
+import { useKaryawan } from '../context/useKaryawan'
 import { supabase } from '../lib/supabase'
 import { pesanError } from '../lib/format'
 import { toast } from '../lib/toast'
@@ -24,12 +24,18 @@ export default function KelolaKaryawan() {
   const [list, setList] = useState<Karyawan[]>([])
   const [edit, setEdit] = useState<Partial<Karyawan> | null>(null)
 
-  async function muat() {
-    const { data, error } = await supabase.rpc('daftar_karyawan', { p_token: token })
-    if (error) return toast(pesanError(error), 'error')
-    setList((data as Karyawan[]) ?? [])
-  }
-  useEffect(() => { muat() }, [])
+  const [versi, setVersi] = useState(0)
+  const muat = () => setVersi((v) => v + 1)
+
+  useEffect(() => {
+    let aktif = true // abaikan jawaban lama kalau komponen sudah berganti / dimuat ulang
+    supabase.rpc('daftar_karyawan', { p_token: token }).then(({ data, error }) => {
+      if (!aktif) return
+      if (error) return toast(pesanError(error), 'error')
+      setList((data as Karyawan[]) ?? [])
+    })
+    return () => { aktif = false }
+  }, [token, versi])
 
   return (
     <section className="panel-kartu">

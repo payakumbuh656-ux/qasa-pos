@@ -1,42 +1,68 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Ban, Printer, ReceiptText, Search, Wallet, XCircle } from 'lucide-react'
+import { Ban, Download, Printer, ReceiptText, Search, Wallet, XCircle } from 'lucide-react'
 import Modal from '../components/Modal'
 import StatCard from '../components/StatCard'
 import Struk from '../components/Struk'
-import { useKaryawan } from '../context/KaryawanContext'
+import { useKaryawan } from '../context/useKaryawan'
 import { supabase } from '../lib/supabase'
 import { isoTanggal, labelMetode, labelTipe, pesanError, rupiah, tanggalJam } from '../lib/format'
 import { toast } from '../lib/toast'
+import { unduhCsv, waktuCsv } from '../lib/csv'
 import type { Pengaturan, Transaksi as Trx, TransaksiDetail } from '../types'
 
 type Baris = Trx & { kasir: { nama: string } | null; pelanggan: { nama: string } | null }
 
+const TANPA_DATA: Baris[] = []
+
+/** Kolom file CSV transaksi (mengikuti filter yang sedang tampil) */
+const KOLOM_CSV = [
+  { judul: 'Tanggal', nilai: (t: Baris) => t.tanggal },
+  { judul: 'Waktu', nilai: (t: Baris) => waktuCsv(t.created_at) },
+  { judul: 'No. Transaksi', nilai: (t: Baris) => t.no_transaksi },
+  { judul: 'Status', nilai: (t: Baris) => (t.status === 'batal' ? 'Batal' : 'Selesai') },
+  { judul: 'Dilayani oleh', nilai: (t: Baris) => t.karyawan_nama ?? t.kasir?.nama },
+  { judul: 'Pelanggan', nilai: (t: Baris) => t.pelanggan?.nama ?? 'Umum' },
+  { judul: 'Tipe', nilai: (t: Baris) => labelTipe[t.tipe_pesanan] ?? t.tipe_pesanan },
+  { judul: 'Meja', nilai: (t: Baris) => t.meja },
+  { judul: 'Subtotal', nilai: (t: Baris) => t.subtotal },
+  { judul: 'Diskon', nilai: (t: Baris) => t.diskon },
+  { judul: 'Pajak', nilai: (t: Baris) => t.pajak },
+  { judul: 'Total', nilai: (t: Baris) => t.total },
+  { judul: 'Modal (HPP)', nilai: (t: Baris) => t.hpp },
+  { judul: 'Metode bayar', nilai: (t: Baris) => labelMetode[t.metode_bayar] ?? t.metode_bayar },
+  { judul: 'Dibayar', nilai: (t: Baris) => t.bayar },
+  { judul: 'Kembalian', nilai: (t: Baris) => t.kembalian },
+  { judul: 'Catatan', nilai: (t: Baris) => t.catatan },
+  { judul: 'Dibatalkan oleh', nilai: (t: Baris) => t.dibatalkan_oleh },
+  { judul: 'Alasan batal', nilai: (t: Baris) => t.alasan_batal },
+]
+
 export default function Transaksi() {
   const { boleh, token } = useKaryawan()
-  const hariIni = isoTanggal(new Date())
-  const [dari, setDari] = useState(hariIni)
-  const [sampai, setSampai] = useState(hariIni)
+  const [dari, setDari] = useState(() => isoTanggal(new Date()))
+  const [sampai, setSampai] = useState(dari)
   const [cari, setCari] = useState('')
   const [status, setStatus] = useState<'semua' | 'selesai' | 'batal'>('semua')
-  const [data, setData] = useState<Baris[]>([])
-  const [loading, setLoading] = useState(true)
   const [pilih, setPilih] = useState<Baris | null>(null)
+  const [versi, setVersi] = useState(0)
+  const muat = () => setVersi((v) => v + 1)
+  const kunci = `${dari}|${sampai}|${versi}`
+  const [hasil, setHasil] = useState<{ kunci: string; data: Baris[] } | null>(null)
+  const loading = hasil?.kunci !== kunci
+  const data = hasil?.data ?? TANPA_DATA
 
-  async function muat() {
-    setLoading(true)
-    const akhir = new Date(sampai + 'T00:00:00')
-    akhir.setDate(akhir.getDate() + 1)
-    const { data } = await supabase
+  useEffect(() => {
+    let aktif = true
+    // kolom "tanggal" = tanggal WIB yang sama dengan penomoran #0001, tidak tergantung jam laptop
+    supabase
       .from('transaksi')
       .select('*, kasir:profiles(nama), pelanggan:pelanggan(nama)')
-      .gte('created_at', new Date(dari + 'T00:00:00').toISOString())
-      .lt('created_at', akhir.toISOString())
+      .gte('tanggal', dari)
+      .lte('tanggal', sampai)
       .order('created_at', { ascending: false })
-    setData((data as Baris[]) ?? [])
-    setLoading(false)
-  }
-
-  useEffect(() => { muat() }, [dari, sampai])
+      .then(({ data }) => { if (aktif) setHasil({ kunci, data: (data as Baris[]) ?? [] }) })
+    return () => { aktif = false }
+  }, [dari, sampai, kunci])
 
   const tampil = useMemo(() => {
     const q = cari.toLowerCase()
@@ -46,6 +72,12 @@ export default function Transaksi() {
         (!q || t.no_transaksi.toLowerCase().includes(q) || t.pelanggan?.nama.toLowerCase().includes(q) || t.meja?.toLowerCase().includes(q)),
     )
   }, [data, cari, status])
+
+  function exportCsv() {
+    const nama = `transaksi-qasa-${dari === sampai ? dari : `${dari}_${sampai}`}${status === 'semua' ? '' : '-' + status}`
+    if (!unduhCsv(nama, KOLOM_CSV, tampil)) return toast('Tidak ada transaksi untuk diexport', 'info')
+    toast(`${tampil.length} transaksi diexport`)
+  }
 
   const selesai = data.filter((t) => t.status === 'selesai')
   const omzet = selesai.reduce((a, t) => a + t.total, 0)
@@ -57,6 +89,7 @@ export default function Transaksi() {
           <h1 className="judul">Transaksi</h1>
           <p className="muted">Riwayat penjualan, cetak ulang struk, dan pembatalan.</p>
         </div>
+        <button className="btn btn-outline" onClick={exportCsv} disabled={loading}><Download size={17} /> Export CSV</button>
       </div>
 
       <div className="stat-grid">

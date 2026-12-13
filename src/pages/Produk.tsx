@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ImagePlus, Pencil, Plus, Search, Tags, Trash2, X } from 'lucide-react'
 import KategoriIcon from '../components/KategoriIcon'
-import { useKaryawan } from '../context/KaryawanContext'
+import { useKaryawan } from '../context/useKaryawan'
 import Modal, { Konfirmasi } from '../components/Modal'
 import { supabase } from '../lib/supabase'
 import { angka, pesanError, rupiah } from '../lib/format'
@@ -17,17 +17,23 @@ export default function Produk() {
   const [edit, setEdit] = useState<Partial<TProduk> | null>(null)
   const [kelolaKat, setKelolaKat] = useState(false)
 
-  async function muat() {
-    const [p, k, b] = await Promise.all([
+  const [versi, setVersi] = useState(0)
+  const muat = () => setVersi((v) => v + 1)
+
+  useEffect(() => {
+    let aktif = true
+    Promise.all([
       supabase.from('produk_stok').select('*').order('nama'),
       supabase.from('kategori').select('*').order('urutan'),
       supabase.from('bahan').select('*').eq('aktif', true).order('nama'),
-    ])
-    setProduk((p.data as TProduk[]) ?? [])
-    setKategori((k.data as Kategori[]) ?? [])
-    setBahan((b.data as Bahan[]) ?? [])
-  }
-  useEffect(() => { muat() }, [])
+    ]).then(([p, k, b]) => {
+      if (!aktif) return
+      setProduk((p.data as TProduk[]) ?? [])
+      setKategori((k.data as Kategori[]) ?? [])
+      setBahan((b.data as Bahan[]) ?? [])
+    })
+    return () => { aktif = false }
+  }, [versi])
 
   const tampil = useMemo(
     () => produk.filter((p) => p.nama.toLowerCase().includes(cari.toLowerCase()) && (kat === 'semua' || p.kategori_id === kat)),
@@ -118,7 +124,8 @@ function FormProduk({
   const { token } = useKaryawan()
   const baru = !awal.id
   const [f, setF] = useState(awal)
-  const [resep, setResep] = useState<BarisResep[]>([])
+  // menu baru langsung mulai dengan satu baris resep kosong; menu lama dimuat dari database
+  const [resep, setResep] = useState<BarisResep[]>(() => (awal.id ? [] : [{ bahan_id: '', qty: '' }]))
   const [file, setFile] = useState<File | null>(null)
   const [preview, setPreview] = useState<string | null>(awal.gambar_url ?? null)
   const [proses, setProses] = useState(false)
@@ -126,10 +133,13 @@ function FormProduk({
   const inputFile = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
-    if (baru) return setResep([{ bahan_id: '', qty: '' }])
-    supabase.from('resep').select('bahan_id, qty').eq('produk_id', awal.id!).then(({ data }) =>
-      setResep((data ?? []).map((r) => ({ bahan_id: r.bahan_id, qty: String(Number(r.qty)) }))))
-  }, [awal.id, baru])
+    if (!awal.id) return
+    let aktif = true
+    supabase.from('resep').select('bahan_id, qty').eq('produk_id', awal.id).then(({ data }) => {
+      if (aktif) setResep((data ?? []).map((r) => ({ bahan_id: r.bahan_id, qty: String(Number(r.qty)) })))
+    })
+    return () => { aktif = false }
+  }, [awal.id])
 
   const cariBahan = (id: number | '') => bahan.find((b) => b.id === id)
   const hpp = resep.reduce((a, r) => a + (Number(r.qty) || 0) * Number(cariBahan(r.bahan_id)?.harga_satuan ?? 0), 0)

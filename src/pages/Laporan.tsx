@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react'
 import { Download, Percent, ReceiptText, TrendingUp, Wallet } from 'lucide-react'
 import StatCard from '../components/StatCard'
-import { useKaryawan } from '../context/KaryawanContext'
+import { useKaryawan } from '../context/useKaryawan'
 import { supabase } from '../lib/supabase'
-import { isoTanggal, labelMetode, pesanError, rupiah, tanggalJam } from '../lib/format'
+import { isoTanggal, labelMetode, labelTipe, pesanError, rupiah, tanggalJam } from '../lib/format'
+import { unduhCsv, waktuCsv } from '../lib/csv'
 import { toast } from '../lib/toast'
 import type { SesiKas } from '../types'
 
@@ -57,13 +58,27 @@ export default function Laporan() {
       .gte('tanggal', dari)
       .lte('tanggal', sampai)
       .order('created_at')
-    if (!data?.length) return toast('Tidak ada transaksi untuk diexport', 'info')
-    const kolom = Object.keys(data[0])
-    const csv = [kolom.join(','), ...data.map((r) => kolom.map((k) => `"${String((r as Record<string, unknown>)[k] ?? '').replace(/"/g, '""')}"`).join(','))].join('\n')
-    const a = document.createElement('a')
-    a.href = URL.createObjectURL(new Blob(['﻿' + csv], { type: 'text/csv' }))
-    a.download = `laporan-qasa-${dari}_${sampai}.csv`
-    a.click()
+    type R = NonNullable<typeof data>[number]
+    const ok = unduhCsv(`laporan-qasa-${dari}_${sampai}`, [
+      { judul: 'Tanggal', nilai: (t: R) => t.tanggal },
+      { judul: 'Waktu', nilai: (t: R) => waktuCsv(t.created_at) },
+      { judul: 'No. Transaksi', nilai: (t: R) => t.no_transaksi },
+      { judul: 'Status', nilai: (t: R) => (t.status === 'batal' ? 'Batal' : 'Selesai') },
+      { judul: 'Dilayani oleh', nilai: (t: R) => t.karyawan_nama },
+      { judul: 'Tipe', nilai: (t: R) => labelTipe[t.tipe_pesanan] ?? t.tipe_pesanan },
+      { judul: 'Meja', nilai: (t: R) => t.meja },
+      { judul: 'Subtotal', nilai: (t: R) => t.subtotal },
+      { judul: 'Diskon', nilai: (t: R) => t.diskon },
+      { judul: 'Pajak', nilai: (t: R) => t.pajak },
+      { judul: 'Total', nilai: (t: R) => t.total },
+      { judul: 'Modal (HPP)', nilai: (t: R) => t.hpp },
+      { judul: 'Laba kotor', nilai: (t: R) => (t.status === 'batal' ? 0 : t.subtotal - t.diskon - t.hpp) },
+      { judul: 'Metode bayar', nilai: (t: R) => labelMetode[t.metode_bayar] ?? t.metode_bayar },
+      { judul: 'Dibatalkan oleh', nilai: (t: R) => t.dibatalkan_oleh },
+      { judul: 'Alasan batal', nilai: (t: R) => t.alasan_batal },
+    ], data ?? [])
+    if (!ok) return toast('Tidak ada transaksi untuk diexport', 'info')
+    toast(`${data!.length} transaksi diexport`)
   }
 
   const laba = (d?.penjualan ?? 0) - (d?.hpp ?? 0)

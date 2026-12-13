@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { History, RefreshCcw } from 'lucide-react'
-import { useKaryawan } from '../context/KaryawanContext'
+import { useKaryawan } from '../context/useKaryawan'
 import { supabase } from '../lib/supabase'
 import { pesanError, rupiah, tanggalJam } from '../lib/format'
 import { DAFTAR_IZIN, type LogAktivitas as TLog } from '../types'
@@ -65,24 +65,29 @@ function detail(l: TLog): string[] {
   return Object.entries(p).map(([k, v]) => `${LABEL_KOLOM[k] ?? k}: ${nilai(k, v)}`)
 }
 
+const TANPA_LOG: TLog[] = []
+
 /** Riwayat siapa mengubah apa (izin: pengaturan) */
 export default function LogAktivitas() {
   const { token } = useKaryawan()
-  const [log, setLog] = useState<TLog[]>([])
   const [batas, setBatas] = useState(100)
   const [filter, setFilter] = useState<(typeof FILTER)[number]['id']>('semua')
-  const [memuat, setMemuat] = useState(true)
-  const [error, setError] = useState('')
+  const [versi, setVersi] = useState(0)
+  const kunci = `${batas}|${versi}`
+  const [hasil, setHasil] = useState<{ kunci: string; log: TLog[]; error: string } | null>(null)
+  const memuat = hasil?.kunci !== kunci
+  const log = hasil?.log ?? TANPA_LOG
+  const error = hasil?.error ?? ''
+  const muat = () => setVersi((v) => v + 1)
 
-  async function muat(n = batas) {
-    setMemuat(true)
-    const { data, error } = await supabase.rpc('riwayat_aktivitas', { p_token: token, p_batas: n })
-    setMemuat(false)
-    if (error) return setError(pesanError(error))
-    setError('')
-    setLog((data as TLog[]) ?? [])
-  }
-  useEffect(() => { muat() }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    let aktif = true
+    supabase.rpc('riwayat_aktivitas', { p_token: token, p_batas: batas }).then(({ data, error }) => {
+      if (!aktif) return
+      setHasil((lama) => ({ kunci, log: error ? lama?.log ?? [] : (data as TLog[]) ?? [], error: error ? pesanError(error) : '' }))
+    })
+    return () => { aktif = false }
+  }, [token, batas, kunci])
 
   const tampil = useMemo(() => {
     const f = FILTER.find((x) => x.id === filter)!
@@ -126,7 +131,7 @@ export default function LogAktivitas() {
         </table>
       </div>
       {log.length >= batas && batas < 500 && (
-        <button className="btn btn-outline btn-sm" style={{ marginTop: 10 }} onClick={() => { setBatas(500); muat(500) }}>Tampilkan lebih banyak</button>
+        <button className="btn btn-outline btn-sm" style={{ marginTop: 10 }} onClick={() => setBatas(500)}>Tampilkan lebih banyak</button>
       )}
     </section>
   )

@@ -779,3 +779,8 @@ kbd {
   .item-baris { padding-top: 9px; padding-bottom: 9px; }
   .pintasan { display: none; }
 }
+
+/* ---------- Halaman sedang dimuat (code-splitting) ---------- */
+.halaman-muat { flex: 1; display: grid; place-items: center; min-height: 240px; }
+.halaman-muat span { width: 26px; height: 26px; border-radius: 50%; border: 3px solid var(--biru-muda); border-top-color: var(--biru); animation: putar 0.7s linear infinite; }
+@keyframes putar { to { transform: rotate(360deg); } }

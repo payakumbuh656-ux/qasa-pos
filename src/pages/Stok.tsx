@@ -1,13 +1,14 @@
 import { useEffect, useMemo, useState } from 'react'
 import {
-  AlertTriangle, ArrowDownToLine, ClipboardCheck, Package, Pencil, Plus, Search, Trash, Wallet,
+  AlertTriangle, ArrowDownToLine, ClipboardCheck, Download, Package, Pencil, Plus, Search, Trash, Wallet,
 } from 'lucide-react'
 import Modal, { Konfirmasi } from '../components/Modal'
 import StatCard from '../components/StatCard'
-import { useKaryawan } from '../context/KaryawanContext'
+import { useKaryawan } from '../context/useKaryawan'
 import { supabase } from '../lib/supabase'
-import { angka, pesanError, rupiah, tanggalJam } from '../lib/format'
+import { angka, isoTanggal, pesanError, rupiah, tanggalJam } from '../lib/format'
 import { toast } from '../lib/toast'
+import { unduhCsv, waktuCsv } from '../lib/csv'
 import type { Bahan } from '../types'
 
 type Aksi = 'masuk' | 'terbuang' | 'penyesuaian'
@@ -32,11 +33,16 @@ export default function Stok() {
   const [aksi, setAksi] = useState<{ bahan: Bahan; tipe: Aksi } | null>(null)
   const [form, setForm] = useState<Partial<Bahan> | null>(null)
 
-  async function muat() {
-    const { data } = await supabase.from('bahan').select('*').eq('aktif', true).order('nama')
-    setBahan((data as Bahan[]) ?? [])
-  }
-  useEffect(() => { muat() }, [])
+  const [versi, setVersi] = useState(0)
+  const muat = () => setVersi((v) => v + 1)
+
+  useEffect(() => {
+    let aktif = true
+    supabase.from('bahan').select('*').eq('aktif', true).order('nama').then(({ data }) => {
+      if (aktif) setBahan((data as Bahan[]) ?? [])
+    })
+    return () => { aktif = false }
+  }, [versi])
 
   const tampil = useMemo(
     () =>
@@ -50,6 +56,43 @@ export default function Stok() {
   const menipis = bahan.filter((b) => Number(b.stok) <= Number(b.stok_min)).length
   const nilai = bahan.reduce((a, b) => a + Math.max(0, Number(b.stok)) * Number(b.harga_satuan), 0)
 
+  async function exportCsv() {
+    const tgl = isoTanggal(new Date())
+    if (tab === 'bahan') {
+      const ok = unduhCsv(`stok-bahan-qasa-${tgl}`, [
+        { judul: 'Bahan', nilai: (b: Bahan) => b.nama },
+        { judul: 'Satuan', nilai: (b: Bahan) => b.satuan },
+        { judul: 'Stok', nilai: (b: Bahan) => Number(b.stok) },
+        { judul: 'Batas menipis', nilai: (b: Bahan) => Number(b.stok_min) },
+        { judul: 'Status', nilai: (b: Bahan) => status(b).label },
+        { judul: 'Modal per satuan', nilai: (b: Bahan) => Number(b.harga_satuan) },
+        { judul: 'Nilai persediaan', nilai: (b: Bahan) => Math.round(Number(b.stok) * Number(b.harga_satuan)) },
+      ], tampil)
+      if (!ok) return toast('Tidak ada bahan untuk diexport', 'info')
+      return toast(`${tampil.length} bahan diexport`)
+    }
+    // riwayat: ambil lebih banyak dari yang tampil di layar (maks 5.000 catatan terbaru)
+    const { data, error } = await supabase
+      .from('bahan_log')
+      .select('*, bahan:bahan(nama,satuan), user:profiles(nama)')
+      .order('created_at', { ascending: false })
+      .limit(5000)
+    if (error) return toast(pesanError(error), 'error')
+    const log = (data as Log[]) ?? []
+    const ok = unduhCsv(`riwayat-stok-qasa-${tgl}`, [
+      { judul: 'Waktu', nilai: (l: Log) => waktuCsv(l.created_at) },
+      { judul: 'Bahan', nilai: (l: Log) => l.bahan?.nama },
+      { judul: 'Jenis', nilai: (l: Log) => labelLog[l.tipe]?.teks ?? l.tipe },
+      { judul: 'Jumlah', nilai: (l: Log) => Number(l.jumlah) },
+      { judul: 'Satuan', nilai: (l: Log) => l.bahan?.satuan },
+      { judul: 'Stok akhir', nilai: (l: Log) => Number(l.stok_akhir) },
+      { judul: 'Keterangan', nilai: (l: Log) => l.keterangan },
+      { judul: 'Oleh', nilai: (l: Log) => l.karyawan_nama ?? l.user?.nama },
+    ], log)
+    if (!ok) return toast('Belum ada riwayat stok', 'info')
+    toast(`${log.length} catatan riwayat diexport`)
+  }
+
   return (
     <div className="halaman">
       <div className="halaman-kepala">
@@ -57,11 +100,16 @@ export default function Stok() {
           <h1 className="judul">Stok Bahan Baku</h1>
           <p className="muted">Stok menu dihitung otomatis dari bahan baku sesuai resep.</p>
         </div>
-        {admin && (
-          <button className="btn btn-primary" onClick={() => setForm({ satuan: 'gram', stok: 0, stok_min: 0, harga_satuan: 0 })}>
-            <Plus size={17} /> Tambah Bahan
+        <div className="aksi-baris">
+          <button className="btn btn-outline" onClick={exportCsv} title={tab === 'bahan' ? 'Export daftar bahan' : 'Export riwayat stok'}>
+            <Download size={17} /> Export CSV
           </button>
-        )}
+          {admin && (
+            <button className="btn btn-primary" onClick={() => setForm({ satuan: 'gram', stok: 0, stok_min: 0, harga_satuan: 0 })}>
+              <Plus size={17} /> Tambah Bahan
+            </button>
+          )}
+        </div>
       </div>
 
       <div className="stat-grid">

@@ -5,7 +5,7 @@ import {
   Printer, ScanBarcode,
 } from 'lucide-react'
 import Logo from '../components/Logo'
-import { useAuth } from '../context/AuthContext'
+import { useAuth } from '../context/useAuth'
 import { supabaseSiap } from '../lib/supabase'
 
 const fitur = [

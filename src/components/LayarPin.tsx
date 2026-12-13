@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react'
 import { ArrowLeft, Delete, LogOut, ShieldCheck } from 'lucide-react'
 import Logo from './Logo'
-import { useAuth } from '../context/AuthContext'
-import { useKaryawan } from '../context/KaryawanContext'
+import { useAuth } from '../context/useAuth'
+import { useKaryawan } from '../context/useKaryawan'
 import { supabase } from '../lib/supabase'
 
 /** Layar masuk karyawan dengan PIN (dan pembuatan PIN Pemilik saat pertama kali). */

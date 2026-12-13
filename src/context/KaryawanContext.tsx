@@ -1,28 +1,9 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { supabase } from '../lib/supabase'
-import type { Izin, KunciIzin } from '../types'
-
-export interface SesiKaryawan {
-  token: string
-  id: number
-  nama: string
-  jabatan: string
-  izin: Izin
-}
-
-interface KaryawanValue {
-  karyawan: SesiKaryawan | null
-  token: string | null
-  boleh: (izin: KunciIzin) => boolean
-  masuk: (id: number, pin: string) => Promise<void>
-  buatPemilik: (nama: string, pin: string) => Promise<void>
-  kunci: () => Promise<void>
-  /** dipanggil saat server bilang sesi habis */
-  hapusSesi: () => void
-}
+import type { KunciIzin } from '../types'
+import { KaryawanContext, type SesiKaryawan } from './useKaryawan'
 
 const KUNCI = 'qasa_karyawan'
-const KaryawanContext = createContext<KaryawanValue | null>(null)
 
 function bacaSesi(): SesiKaryawan | null {
   try {
@@ -100,10 +81,4 @@ export function KaryawanProvider({ children }: { children: ReactNode }) {
       {children}
     </KaryawanContext.Provider>
   )
-}
-
-export function useKaryawan() {
-  const ctx = useContext(KaryawanContext)
-  if (!ctx) throw new Error('useKaryawan harus di dalam KaryawanProvider')
-  return ctx
 }

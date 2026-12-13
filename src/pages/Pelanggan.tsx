@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Crown, Pencil, Phone, Plus, Search, Trash2, Users } from 'lucide-react'
+import { Crown, Download, Pencil, Phone, Plus, Search, Trash2, Users } from 'lucide-react'
 import Modal, { Konfirmasi } from '../components/Modal'
 import StatCard from '../components/StatCard'
-import { useKaryawan } from '../context/KaryawanContext'
+import { useKaryawan } from '../context/useKaryawan'
 import { supabase } from '../lib/supabase'
-import { pesanError, rupiah, tanggalJam } from '../lib/format'
+import { isoTanggal, pesanError, rupiah, tanggalJam } from '../lib/format'
 import { toast } from '../lib/toast'
+import { unduhCsv, waktuCsv } from '../lib/csv'
 import type { Pelanggan as TPelanggan } from '../types'
 
 interface Statistik { jumlah: number; total: number; terakhir: string | null }
@@ -16,27 +17,47 @@ export default function Pelanggan() {
   const [cari, setCari] = useState('')
   const [edit, setEdit] = useState<Partial<TPelanggan> | null>(null)
 
-  async function muat() {
-    const [p, t] = await Promise.all([
+  const [versi, setVersi] = useState(0)
+  const muat = () => setVersi((v) => v + 1)
+
+  useEffect(() => {
+    let aktif = true
+    Promise.all([
       supabase.from('pelanggan').select('*').order('nama'),
       supabase.from('transaksi').select('pelanggan_id,total,created_at').eq('status', 'selesai').not('pelanggan_id', 'is', null),
-    ])
-    setList((p.data as TPelanggan[]) ?? [])
-    const s: Record<number, Statistik> = {}
-    for (const r of t.data ?? []) {
-      const x = (s[r.pelanggan_id] ??= { jumlah: 0, total: 0, terakhir: null })
-      x.jumlah++
-      x.total += r.total
-      if (!x.terakhir || r.created_at > x.terakhir) x.terakhir = r.created_at
-    }
-    setStat(s)
-  }
-  useEffect(() => { muat() }, [])
+    ]).then(([p, t]) => {
+      if (!aktif) return
+      const s: Record<number, Statistik> = {}
+      for (const r of t.data ?? []) {
+        const x = (s[r.pelanggan_id] ??= { jumlah: 0, total: 0, terakhir: null })
+        x.jumlah++
+        x.total += r.total
+        if (!x.terakhir || r.created_at > x.terakhir) x.terakhir = r.created_at
+      }
+      setList((p.data as TPelanggan[]) ?? [])
+      setStat(s)
+    })
+    return () => { aktif = false }
+  }, [versi])
 
   const tampil = useMemo(() => {
     const q = cari.toLowerCase()
     return list.filter((p) => p.nama.toLowerCase().includes(q) || p.telepon?.includes(q))
   }, [list, cari])
+
+  function exportCsv() {
+    const ok = unduhCsv(`pelanggan-qasa-${isoTanggal(new Date())}`, [
+      { judul: 'Nama', nilai: (p: TPelanggan) => p.nama },
+      { judul: 'Telepon', nilai: (p: TPelanggan) => p.telepon },
+      { judul: 'Catatan', nilai: (p: TPelanggan) => p.catatan },
+      { judul: 'Jumlah kunjungan', nilai: (p: TPelanggan) => stat[p.id]?.jumlah ?? 0 },
+      { judul: 'Total belanja', nilai: (p: TPelanggan) => stat[p.id]?.total ?? 0 },
+      { judul: 'Terakhir datang', nilai: (p: TPelanggan) => waktuCsv(stat[p.id]?.terakhir) },
+      { judul: 'Terdaftar', nilai: (p: TPelanggan) => waktuCsv(p.created_at) },
+    ], tampil)
+    if (!ok) return toast('Tidak ada pelanggan untuk diexport', 'info')
+    toast(`${tampil.length} pelanggan diexport`)
+  }
 
   const terbaik = Object.entries(stat).sort((a, b) => b[1].total - a[1].total)[0]
   const namaTerbaik = terbaik ? list.find((p) => p.id === Number(terbaik[0]))?.nama : null
@@ -48,7 +69,10 @@ export default function Pelanggan() {
           <h1 className="judul">Pelanggan</h1>
           <p className="muted">Data pelanggan tetap dan riwayat belanjanya.</p>
         </div>
-        <button className="btn btn-primary" onClick={() => setEdit({})}><Plus size={17} /> Tambah Pelanggan</button>
+        <div className="aksi-baris">
+          <button className="btn btn-outline" onClick={exportCsv}><Download size={17} /> Export CSV</button>
+          <button className="btn btn-primary" onClick={() => setEdit({})}><Plus size={17} /> Tambah Pelanggan</button>
+        </div>
       </div>
 
       <div className="stat-grid">

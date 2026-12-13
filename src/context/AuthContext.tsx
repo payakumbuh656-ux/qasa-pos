@@ -1,19 +1,8 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import type { Session } from '@supabase/supabase-js'
 import { supabase } from '../lib/supabase'
 import type { Profile } from '../types'
-
-interface AuthValue {
-  session: Session | null
-  profile: Profile | null
-  loading: boolean
-  masuk: (usernameAtauEmail: string, password: string, ingat: boolean) => Promise<void>
-  masukGoogle: () => Promise<void>
-  pesanAkun: string | null
-  keluar: () => Promise<void>
-}
-
-const AuthContext = createContext<AuthValue | null>(null)
+import { AuthContext } from './useAuth'
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null)
@@ -44,12 +33,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [])
 
   // ambil profil (nama & role) setiap kali user berganti
+  const userId = session?.user.id
+  const email = session?.user.email
   useEffect(() => {
-    if (!session) return
+    if (!userId) return
     supabase
       .from('profiles')
       .select('*')
-      .eq('id', session.user.id)
+      .eq('id', userId)
       .single()
       .then(async ({ data, error }) => {
         const p = data as Profile | null
@@ -60,7 +51,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
         if (!p || !p.aktif) {
           // akun baru (mis. dari Google) menunggu persetujuan admin
-          setPesanAkun(`Akun ${session.user.email} belum diaktifkan. Minta admin mengaktifkannya di Pengaturan > Pengguna.`)
+          setPesanAkun(`Akun ${email} belum diaktifkan. Minta admin mengaktifkannya di Pengaturan > Pengguna.`)
           await supabase.auth.signOut()
           return
         }
@@ -68,7 +59,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setProfile(p)
         setLoading(false)
       })
-  }, [session?.user.id])
+  }, [userId, email])
 
   async function masuk(usernameAtauEmail: string, password: string, ingat: boolean) {
     let email = usernameAtauEmail.trim()
@@ -103,10 +94,4 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       {children}
     </AuthContext.Provider>
   )
-}
-
-export function useAuth() {
-  const ctx = useContext(AuthContext)
-  if (!ctx) throw new Error('useAuth harus dipakai di dalam AuthProvider')
-  return ctx
 }

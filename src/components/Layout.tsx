@@ -1,26 +1,16 @@
-import { useEffect, useRef, useState } from 'react'
+import { Suspense, useEffect, useRef, useState } from 'react'
 import { NavLink, Outlet } from 'react-router-dom'
 import {
-  BarChart3, Bell, Box, ChevronDown, Layers, Lock, LogOut, RefreshCcw, Maximize, Minimize, Moon, ReceiptText, Settings,
-  ShoppingCart, Store, Sun, User, UserRound,
+  Bell, ChevronDown, Lock, LogOut, RefreshCcw, Maximize, Minimize, Moon, Store, Sun, UserRound,
 } from 'lucide-react'
 import Logo from './Logo'
 import Toaster from './Toaster'
-import { useAuth } from '../context/AuthContext'
-import { useKaryawan } from '../context/KaryawanContext'
-import type { KunciIzin } from '../types'
+import { useAuth } from '../context/useAuth'
+import { useKaryawan } from '../context/useKaryawan'
+import { menu } from '../lib/menu'
 import { supabase } from '../lib/supabase'
 import { temaTersimpan, terapkanTema, type Tema } from '../lib/tema'
 
-export const menu: { to: string; label: string; icon: typeof ShoppingCart; izin: KunciIzin }[] = [
-  { to: '/kasir', label: 'Kasir (POS)', icon: ShoppingCart, izin: 'kasir' },
-  { to: '/transaksi', label: 'Transaksi', icon: ReceiptText, izin: 'transaksi' },
-  { to: '/produk', label: 'Produk', icon: Box, izin: 'produk' },
-  { to: '/stok', label: 'Stok', icon: Layers, izin: 'stok' },
-  { to: '/pelanggan', label: 'Pelanggan', icon: User, izin: 'pelanggan' },
-  { to: '/laporan', label: 'Laporan', icon: BarChart3, izin: 'laporan' },
-  { to: '/pengaturan', label: 'Pengaturan', icon: Settings, izin: 'pengaturan' },
-]
 
 export default function Layout() {
   const { keluar } = useAuth()
@@ -120,7 +110,9 @@ export default function Layout() {
       </aside>
 
       <main className="konten">
-        <Outlet context={{ setNamaToko }} />
+        <Suspense fallback={<div className="halaman-muat"><span /></div>}>
+          <Outlet context={{ setNamaToko }} />
+        </Suspense>
       </main>
       <Toaster />
     </div>

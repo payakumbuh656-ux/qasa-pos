@@ -1,17 +1,22 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
-import type { ReactNode } from 'react'
-import { AuthProvider, useAuth } from './context/AuthContext'
-import { KaryawanProvider, useKaryawan } from './context/KaryawanContext'
-import Layout, { menu } from './components/Layout'
+import { lazy, Suspense, type ReactNode } from 'react'
+import { AuthProvider } from './context/AuthContext'
+import { useAuth } from './context/useAuth'
+import { KaryawanProvider } from './context/KaryawanContext'
+import { useKaryawan } from './context/useKaryawan'
+import Layout from './components/Layout'
+import { menu } from './lib/menu'
 import LayarPin from './components/LayarPin'
-import Login from './pages/Login'
-import Kasir from './pages/Kasir'
-import Transaksi from './pages/Transaksi'
-import Produk from './pages/Produk'
-import Stok from './pages/Stok'
-import Pelanggan from './pages/Pelanggan'
-import Laporan from './pages/Laporan'
-import Pengaturan from './pages/Pengaturan'
+
+// Tiap halaman dimuat terpisah saat pertama dibuka, supaya loading awal ringan
+const Login = lazy(() => import('./pages/Login'))
+const Kasir = lazy(() => import('./pages/Kasir'))
+const Transaksi = lazy(() => import('./pages/Transaksi'))
+const Produk = lazy(() => import('./pages/Produk'))
+const Stok = lazy(() => import('./pages/Stok'))
+const Pelanggan = lazy(() => import('./pages/Pelanggan'))
+const Laporan = lazy(() => import('./pages/Laporan'))
+const Pengaturan = lazy(() => import('./pages/Pengaturan'))
 import type { KunciIzin } from './types'
 
 /** Harus login akun perangkat, lalu masuk karyawan dengan PIN */
@@ -39,6 +44,7 @@ export default function App() {
     <AuthProvider>
       <KaryawanProvider>
         <BrowserRouter>
+          <Suspense fallback={<div className="layar-muat">Memuat...</div>}>
           <Routes>
             <Route path="/login" element={<Login />} />
             <Route element={<Terlindungi><Layout /></Terlindungi>}>
@@ -52,6 +58,7 @@ export default function App() {
             </Route>
             <Route path="*" element={<Navigate to="/kasir" replace />} />
           </Routes>
+          </Suspense>
         </BrowserRouter>
       </KaryawanProvider>
     </AuthProvider>
