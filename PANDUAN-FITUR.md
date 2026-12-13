@@ -99,7 +99,20 @@ Tiga aksi stok, semuanya tercatat di **Riwayat Stok**:
 - **Penjualan bersih** (setelah diskon, sebelum pajak), **Laba kotor** (penjualan − modal bahan), jumlah transaksi, rata-rata per transaksi.
 - Grafik penjualan harian, 10 menu terlaris, **penjualan per karyawan**, porsi metode pembayaran.
 - **Riwayat kas**: semua sesi buka/tutup laci beserta selisihnya.
-- **Export CSV** untuk dibuka di Excel / Google Sheets.
+- **Export CSV** untuk dibuka di Excel / Google Sheets (lihat bagian *Export CSV* di bawah).
+
+## Export CSV
+Tombol **Export CSV** ada di Transaksi, Pelanggan, Stok, dan Laporan. Yang diexport selalu **sesuai tampilan/filter saat itu**:
+| Halaman | Isi file |
+|---|---|
+| Transaksi | Transaksi di rentang tanggal + filter status (Semua/Selesai/Batal) yang dipilih |
+| Pelanggan | Pelanggan yang tampil (ikut kolom cari) + jumlah kunjungan, total belanja, terakhir datang |
+| Stok | Tab *Bahan Baku*: daftar bahan + status + nilai persediaan · Tab *Riwayat Stok*: hingga 5.000 catatan terbaru |
+| Laporan | Semua transaksi di periode laporan + modal (HPP) & laba kotor per transaksi |
+
+- Pemisah kolom titik koma (`;`), cocok untuk Excel berbahasa Indonesia; Google Sheets mengenalinya otomatis.
+- Angka tanpa titik ribuan (bisa langsung dijumlah), desimal memakai koma, waktu dalam WIB.
+- Aman: isian yang diawali `=`, `+`, `-`, `@` (mis. nama pelanggan `=HYPERLINK(...)`) diberi tanda kutip supaya tidak dijalankan sebagai rumus di Excel.
 
 ## 7. Pengaturan
 - Profil toko (tampil di header & struk), tarif & default PPN, pesan di bawah struk.
@@ -122,4 +135,4 @@ Tiga aksi stok, semuanya tercatat di **Riwayat Stok**:
 - **Aturan data (constraint):** stok tidak minus, total = subtotal − diskon + pajak, kembalian benar, nomor transaksi unik per hari, pajak 0–100%.
 - **Konkurensi:** baris bahan dikunci berurutan saat transaksi — diuji 20 kasir membayar bersamaan untuk stok yang hanya cukup 5 porsi: tepat 5 berhasil, 15 ditolak, stok berhenti di 0, nomor tetap urut.
 - **Index** pada kolom yang sering dicari (tanggal, transaksi, riwayat stok) supaya tetap cepat saat data sudah puluhan ribu.
-- **Cek kesehatan** `008`: 25 pemeriksaan keamanan & konsistensi data, semua OK.
+- **Cek kesehatan** `008`: 26 pemeriksaan keamanan & konsistensi data, semua OK — termasuk memastikan setiap tabel yang dibaca aplikasi punya izin baca.

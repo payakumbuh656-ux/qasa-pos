@@ -24,6 +24,10 @@ const PRESET = [
   { id: 'bulan', label: 'Bulan ini', dari: () => { const d = new Date(); return isoTanggal(new Date(d.getFullYear(), d.getMonth(), 1)) } },
 ]
 
+/** Relasi many-to-one dari Supabase datang sebagai objek; tanpa tipe hasil generate, TS mengiranya array */
+const namaRelasi = (r: unknown): string | undefined =>
+  (Array.isArray(r) ? r[0] : (r as { nama?: string } | null))?.nama
+
 export default function Laporan() {
   const { token } = useKaryawan()
   const [preset, setPreset] = useState('7')
@@ -54,7 +58,7 @@ export default function Laporan() {
   async function exportCsv() {
     const { data } = await supabase
       .from('transaksi')
-      .select('tanggal,no_transaksi,created_at,karyawan_nama,tipe_pesanan,meja,subtotal,diskon,pajak,total,hpp,metode_bayar,status,dibatalkan_oleh,alasan_batal')
+      .select('tanggal,no_transaksi,created_at,karyawan_nama,tipe_pesanan,meja,subtotal,diskon,pajak,total,hpp,metode_bayar,status,dibatalkan_oleh,alasan_batal,kasir:profiles(nama)')
       .gte('tanggal', dari)
       .lte('tanggal', sampai)
       .order('created_at')
@@ -64,7 +68,7 @@ export default function Laporan() {
       { judul: 'Waktu', nilai: (t: R) => waktuCsv(t.created_at) },
       { judul: 'No. Transaksi', nilai: (t: R) => t.no_transaksi },
       { judul: 'Status', nilai: (t: R) => (t.status === 'batal' ? 'Batal' : 'Selesai') },
-      { judul: 'Dilayani oleh', nilai: (t: R) => t.karyawan_nama },
+      { judul: 'Dilayani oleh', nilai: (t: R) => t.karyawan_nama ?? namaRelasi(t.kasir) },
       { judul: 'Tipe', nilai: (t: R) => labelTipe[t.tipe_pesanan] ?? t.tipe_pesanan },
       { judul: 'Meja', nilai: (t: R) => t.meja },
       { judul: 'Subtotal', nilai: (t: R) => t.subtotal },

@@ -1,7 +1,7 @@
 -- =====================================================================
 --  QASA POS — SQL 008: Cek kesehatan database (hanya membaca, aman)
 --  Isi     : memeriksa struktur, keamanan, hak akses, fungsi, dan
---            konsistensi data. Kolom "hasil" harus OK semua.
+--            konsistensi data. Kolom "hasil" harus OK semua (26 cek).
 --  Kapan   : setelah menjalankan SQL baru, atau kapan saja.
 -- =====================================================================
 with t(nama) as (values ('profiles'),('kategori'),('bahan'),('produk'),('resep'),('pelanggan'),('pengaturan'),
@@ -39,6 +39,10 @@ select * from (
   union all select 11, 'Ekstensi pgcrypto (PIN)', case when exists(select 1 from pg_extension where extname='pgcrypto') then 'OK' else 'TIDAK ADA' end
   union all select 12, 'Akun admin aktif', case when exists(select 1 from profiles where role='admin' and aktif) then 'OK' else 'TIDAK ADA' end
   union all select 13, 'Pengaturan toko ada', case when exists(select 1 from pengaturan where id=1) then 'OK' else 'TIDAK ADA' end
+  union all select 14, 'Tabel yang dibaca aplikasi punya policy baca', case when count(*)=0 then 'OK' else 'TIDAK BISA DIBACA: '||string_agg(c.relname, ', ') end
+    from pg_class c where c.relnamespace='public'::regnamespace and c.relkind='r' and c.relrowsecurity
+      and has_table_privilege('authenticated', c.oid, 'select')
+      and not exists(select 1 from pg_policies p where p.schemaname='public' and p.tablename=c.relname and p.cmd in ('SELECT','ALL'))
   -- 2. Konsistensi data
   union all select 21, 'Tidak ada stok bahan minus', case when count(*)=0 then 'OK' else 'MINUS: '||string_agg(nama, ', ') end from bahan where stok<0
   union all select 22, 'Semua menu aktif punya resep', case when count(*)=0 then 'OK' else 'TANPA RESEP: '||string_agg(nama, ', ') end

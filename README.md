@@ -21,7 +21,9 @@ pelanggan, laporan + per karyawan + riwayat kas + export CSV, karyawan dengan PI
 | 5 | `007_karyawan_dan_hak_akses.sql` | Karyawan, PIN, hak akses, nomor #0001 |
 | 6 | `009_masuk_pilih_karyawan.sql` | Masuk: pilih nama + PIN |
 | 7 | `010_standar_production.sql` | Standar production: semua perubahan lewat fungsi + izin, constraint, index, anti transaksi dobel, kunci PIN, sesi kas, log aktivitas |
-| – | `008_cek_kesehatan_database.sql` | Cek (hanya membaca) — semua harus OK |
+| 8 | `011_catatan_per_item.sql` | Catatan per item di keranjang (mis. "kurang gula") tersimpan & tercetak di struk |
+| 9 | `012_perbaikan_baca_pelanggan.sql` | Izin baca tabel pelanggan (hilang sejak 010) |
+| – | `008_cek_kesehatan_database.sql` | Cek (hanya membaca) — 26 cek, semua harus OK |
 | – | `006_bersihkan_data_tes.sql` | Hapus data tes sebelum presentasi |
 
 Lalu **Project Settings → API**: salin *Project URL* dan *anon public key* ke `.env`.
